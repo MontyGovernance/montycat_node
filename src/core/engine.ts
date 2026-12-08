@@ -54,6 +54,9 @@ interface EngineConfig {
 /** * Interface for raw query structure.
  * @interface
  * */
+/** An engine reply: `{ status, payload, error }`. */
+export type EngineReply = { status: boolean; payload: any; error: string | null };
+
 interface RawQuery {
   raw: (string | boolean)[];
   credentials: string[];
@@ -569,6 +572,128 @@ class Engine {
   policyPlan(document: string, format: PolicyFormat = PolicyFormat.JSON): Promise<unknown> { return this.policyManifest('policy-plan', document, format); }
   policyApply(document: string, format: PolicyFormat = PolicyFormat.JSON): Promise<unknown> { return this.policyManifest('policy-apply', document, format); }
   policyExport(format: PolicyFormat = PolicyFormat.JSON): Promise<unknown> { return this.executeRaw(['policy-export', 'format', format]); }
+
+  /**
+   * Exports a keyspace and saves it to a local file. Requires the superowner.
+   *
+   * The engine writes the export in its exports directory; this downloads it
+   * to `path` (which must not exist) and removes the server's copy.
+   * @returns The export reply (`file`, `count`, `bytes`, `sha256`) with
+   * `saved_to` added, or the first failed reply.
+   */
+  exportKeyspace(options: {
+    keyspace: string; path: string; noFreeze?: boolean; store?: string;
+  }): Promise<EngineReply> {
+    return this.exportToFile(options);
+  }
+
+  /**
+   * Exports every keyspace of a store to one local file. Requires the
+   * superowner. The reply lists each keyspace under `keyspaces`.
+   */
+  exportStore(options: { path: string; noFreeze?: boolean; store?: string }): Promise<EngineReply> {
+    return this.exportToFile(options);
+  }
+
+  /**
+   * Imports every keyspace in a local export file, each under its own name.
+   * Requires the superowner. Other keyspaces of the store are kept.
+   */
+  importStore(options: { path: string; allowDangling?: boolean; store?: string }): Promise<EngineReply> {
+    return this.importFromFile(options);
+  }
+
+  private async exportToFile({ keyspace, path, noFreeze = false, store }: {
+    keyspace?: string; path: string; noFreeze?: boolean; store?: string;
+  }): Promise<EngineReply> {
+    const fs = await import('node:fs/promises');
+    const { basename } = await import('node:path');
+    if (await fs.access(path).then(() => true, () => false)) {
+      return { status: false, payload: null, error: `${path} already exists` };
+    }
+    const command = ['export', 'store', store ?? this.store!];
+    if (keyspace) command.push('keyspace', keyspace);
+    if (noFreeze) command.push('no-freeze');
+    const exported = await this.executeRaw(command) as EngineReply;
+    if (!exported?.status) return exported;
+    const name = basename(String(exported.payload.file));
+    const partial = `${path}.partial`;
+    try {
+      const file = await fs.open(partial, 'wx', 0o600);
+      try {
+        let offset = 0;
+        for (;;) {
+          const chunk = await this.executeRaw(['export-download', 'file', name, 'offset', String(offset)]) as EngineReply;
+          if (!chunk?.status) return chunk;
+          await file.write(String(chunk.payload.data));
+          if (chunk.payload.done) break;
+          offset = Number(chunk.payload.next);
+        }
+      } finally {
+        await file.close();
+      }
+      await fs.rename(partial, path);
+    } finally {
+      await fs.rm(partial, { force: true });
+      await this.executeRaw(['export-remove', 'file', name]);
+    }
+    exported.payload.saved_to = path;
+    return exported;
+  }
+
+  /**
+   * Replaces a keyspace with a local export file. Requires the superowner.
+   *
+   * Uploads `path` to the engine, imports it, and removes the server's copy.
+   * The engine checks the whole file before changing anything.
+   * @returns The import reply, or the first failed reply.
+   */
+  importKeyspace(options: {
+    keyspace: string; path: string; allowDangling?: boolean; store?: string;
+  }): Promise<EngineReply> {
+    return this.importFromFile(options);
+  }
+
+  private async importFromFile({ keyspace, path, allowDangling = false, store }: {
+    keyspace?: string; path: string; allowDangling?: boolean; store?: string;
+  }): Promise<EngineReply> {
+    const { createReadStream } = await import('node:fs');
+    const { createInterface } = await import('node:readline');
+    const { randomBytes } = await import('node:crypto');
+    const name = `upload.${Date.now()}.${randomBytes(4).toString('hex')}.mcx`;
+    try {
+      let offset = 0;
+      let chunk = '';
+      const send = async (last: boolean): Promise<EngineReply> => {
+        const command = ['export-upload', 'file', name, 'offset', String(offset), 'data', chunk];
+        if (last) command.push('final');
+        const reply = await this.executeRaw(command) as EngineReply;
+        if (reply?.status) offset = Number(reply.payload.size);
+        chunk = '';
+        return reply;
+      };
+      const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
+      for await (const line of lines) {
+        chunk += `${line}\n`;
+        if (Buffer.byteLength(chunk) >= Engine.UPLOAD_CHUNK) {
+          const reply = await send(false);
+          if (!reply?.status) return reply;
+        }
+      }
+      const last = await send(true);
+      if (!last?.status) return last;
+      const command = ['import', 'store', store ?? this.store!];
+      if (keyspace) command.push('keyspace', keyspace);
+      command.push('file', name);
+      if (allowDangling) command.push('allow-dangling');
+      return await this.executeRaw(command) as EngineReply;
+    } finally {
+      await this.executeRaw(['export-remove', 'file', name]);
+    }
+  }
+
+  /** Bytes per upload request, at most (a longer line is sent whole). */
+  private static readonly UPLOAD_CHUNK = 4 * 1024 * 1024;
 
   /**
    * Retrieves the structure of the store.
