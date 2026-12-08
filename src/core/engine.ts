@@ -271,7 +271,8 @@ class Engine {
   }
 
   /**
-   * Lists all owners in the store.
+   * Lists owners and their data permissions. The superowner gets every owner;
+   * an owner gets only their own entry (server 1.3.11 and newer).
    * @returns {Promise<unknown>} A promise that resolves with the list of owners.
    */
   async listOwners(): Promise<unknown> {
