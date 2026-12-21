@@ -1,5 +1,5 @@
 
-import { runQuery, convertToBinaryQuery, convertCustomKey } from '../functions/storeGenericFunctions.js';
+import { runQuery, convertToBinaryQuery, convertCustomKey, assertNoBlankFieldNames } from '../functions/storeGenericFunctions.js';
 import GenericKV from '../classes/generic.js';
 
 /**
@@ -102,6 +102,7 @@ class InMemory extends GenericKV {
      * @return A promise that resolves with the result of the insertion.
      * */
     static async insertValue({ value = {}, vector = null, expireSec = 0, waitForIndex = null }: { value?: any; vector?: number[] | null; expireSec?: number; waitForIndex?: boolean | null } = {}): Promise<any> {
+        assertNoBlankFieldNames(value);
         this.command = "insert_value";
         const query = convertToBinaryQuery(this, { value, semanticVector: vector, expireSec, waitForIndex });
         return runQuery(this, query);
@@ -135,6 +136,7 @@ class InMemory extends GenericKV {
      * @return A promise that resolves with the result of the insertion.
      */
     static async insertCustomKeyValue({ customKey, value = {}, vector = null, expireSec = 0, waitForIndex = null }: { customKey: string; value?: any; vector?: number[] | null; expireSec?: number; waitForIndex?: boolean | null }): Promise<any> {
+        assertNoBlankFieldNames(value);
         this.command = "insert_custom_key_value";
         const query = convertToBinaryQuery(this, { key: convertCustomKey(customKey), value, semanticVector: vector, expireSec, waitForIndex });
         return runQuery(this, query);
@@ -157,6 +159,7 @@ class InMemory extends GenericKV {
             throw new Error("No key provided");
         }
 
+        assertNoBlankFieldNames(value);
         this.command = "update_value";
         const query = convertToBinaryQuery(this, { key: effectiveKey, value, semanticVector: vector, expireSec, waitForIndex });
         return runQuery(this, query);
@@ -174,6 +177,7 @@ class InMemory extends GenericKV {
         if (!bulk || bulk.length === 0) {
             throw new Error("No values provided");
         }
+        assertNoBlankFieldNames(...bulk);
         this.command = "insert_bulk";
         const query = convertToBinaryQuery(this, { bulkValues: bulk, semanticVectorList: vectors, expireSec, waitForIndex });
         return runQuery(this, query);

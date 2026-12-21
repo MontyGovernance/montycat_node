@@ -1,4 +1,4 @@
-import { runQuery, convertToBinaryQuery, convertCustomKey } from '../functions/storeGenericFunctions.js';
+import { runQuery, convertToBinaryQuery, convertCustomKey, assertNoBlankFieldNames } from '../functions/storeGenericFunctions.js';
 import type { ResultOrder } from '../functions/storeGenericFunctions.js';
 import GenericKV from '../classes/generic.js';
 
@@ -25,6 +25,7 @@ class Persistent extends GenericKV {
      * @return A promise that resolves with the result of the insertion.
      */
     static async insertValue({ value = {}, vector = null, waitForIndex = null }: { value?: any; vector?: number[] | null; waitForIndex?: boolean | null } = {}): Promise<any> {
+        assertNoBlankFieldNames(value);
         this.command = "insert_value";
         const query = convertToBinaryQuery(this, { value, semanticVector: vector, waitForIndex });
         return runQuery(this, query);
@@ -60,6 +61,7 @@ class Persistent extends GenericKV {
         if (!customKey) {
             throw new Error("No key provided");
         }
+        assertNoBlankFieldNames(value);
         this.command = "insert_custom_key_value";
         const query = convertToBinaryQuery(this, { key: convertCustomKey(customKey), value, semanticVector: vector, waitForIndex });
         return runQuery(this, query);
@@ -81,6 +83,7 @@ class Persistent extends GenericKV {
             throw new Error("No key provided");
         }
 
+        assertNoBlankFieldNames(value);
         this.command = "update_value";
         const query = convertToBinaryQuery(this, { key: effectiveKey, value, semanticVector: vector, waitForIndex });
         return runQuery(this, query);
@@ -97,6 +100,7 @@ class Persistent extends GenericKV {
         if (!bulk || bulk.length === 0) {
             throw new Error("No values provided");
         }
+        assertNoBlankFieldNames(...bulk);
         this.command = "insert_bulk";
         const query = convertToBinaryQuery(this, { bulkValues: bulk, semanticVectorList: vectors, waitForIndex });
         return runQuery(this, query);

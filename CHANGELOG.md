@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.8 - 2026-12-20
+
+### Changed
+
+- Writes (`insertValue`, `insertCustomKeyValue`, `updateValue`, `insertBulk`,
+  `updateBulk`) refuse values with a field name that is empty or made only of
+  whitespace, at any depth, throwing an `Error` before anything is sent. Reads
+  and lookups are unchanged, so existing records stay readable. Montycat
+  Semantic server 1.3.17 and newer refuse such writes too.
+
 ## 1.3.7 - 2026-12-08
 
 ### Added

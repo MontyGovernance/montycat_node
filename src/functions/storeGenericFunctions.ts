@@ -32,6 +32,55 @@ function convertCustomKeysValues(keysValues: { [key: string]: any }): { [key: st
     );
 }
 
+const BLANK_FIELD_NAME_ERROR = "Field names must not be empty or whitespace-only";
+
+/**
+ * Returns true when `value` contains an object field name that is empty or
+ * made only of spaces, tabs, `\n` or `\r`, at any depth (objects nested in
+ * objects or arrays). Empty-string *values* are fine; only names are checked.
+ * Used on write paths only, so existing data stays readable and searchable.
+ */
+function hasBlankFieldName(value: unknown): boolean {
+    return value !== null && typeof value === 'object' && blankFieldNameIn(value, new WeakSet());
+}
+
+// Kept cheap because it runs on every write: no regex, no per-key
+// allocation, and only objects and arrays are recursed into.
+function blankFieldNameIn(value: object, seen: WeakSet<object>): boolean {
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            if (item !== null && typeof item === 'object' && blankFieldNameIn(item, seen)) return true;
+        }
+        return false;
+    }
+    if (seen.has(value)) return false;
+    seen.add(value);
+    for (const name in value) {
+        if (!Object.prototype.hasOwnProperty.call(value, name)) continue;
+        if (isBlankName(name)) return true;
+        const inner = (value as Record<string, unknown>)[name];
+        if (inner !== null && typeof inner === 'object' && blankFieldNameIn(inner, seen)) return true;
+    }
+    return false;
+}
+
+function isBlankName(name: string): boolean {
+    for (let i = 0; i < name.length; i++) {
+        const c = name.charCodeAt(i);
+        if (c !== 32 && c !== 9 && c !== 10 && c !== 13) return false;
+    }
+    return true;
+}
+
+/**
+ * Throws when any of the given values has an empty or whitespace-only field name.
+ */
+function assertNoBlankFieldNames(...values: unknown[]): void {
+    if (values.some((v) => hasBlankFieldName(v))) {
+        throw new Error(BLANK_FIELD_NAME_ERROR);
+    }
+}
+
 /**
  * Processes bulk keys and values, converting any Timestamp or Pointer instances
  * to their appropriate string representations and hashing the keys.
@@ -281,4 +330,4 @@ function showStoreProperties(cls: any): void {
     );
 }
 
-export { convertCustomKey, convertCustomKeys, convertCustomKeysValues, convertToBinaryQuery, runQuery, showStoreProperties, processBulkKeysValues };
+export { convertCustomKey, convertCustomKeys, convertCustomKeysValues, convertToBinaryQuery, runQuery, showStoreProperties, processBulkKeysValues, hasBlankFieldName, assertNoBlankFieldNames };

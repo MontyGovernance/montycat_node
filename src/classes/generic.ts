@@ -5,6 +5,7 @@ import {
     convertCustomKeysValues,
     convertToBinaryQuery,
     runQuery,
+    assertNoBlankFieldNames,
 } from '../functions/storeGenericFunctions.js'
 import type { ResultOrder } from '../functions/storeGenericFunctions.js';
 import { inspect } from 'util';
@@ -214,6 +215,9 @@ class GenericKV {
             if (Object.keys(bulkKeysValues).length === 0) {
                 throw new Error("No keys provided");
             }
+
+            // Only the values are checked: the outer keys are record keys, not field names.
+            assertNoBlankFieldNames(...Object.values(bulkKeysValues));
 
             this.command = "update_bulk";
             const semanticVectors = { ...vectors, ...convertCustomKeysValues(customVectors) };
