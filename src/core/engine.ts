@@ -839,6 +839,8 @@ type SubscriptionHandle = {
  * @param port - The server port.
  * @param message - The string message to send.
  * @param callback - Optional callback for subscription responses.
+ * @param onClose - Called once when an established subscription ends for any
+ *   reason other than its own `stop()`.
  * @returns Promise resolving with parsed response or SubscriptionHandle.
  */
 async function sendData(
@@ -849,6 +851,7 @@ async function sendData(
   useTls: boolean = false,
   poolConfig?: PoolConfig | null,
   tlsSettings: TlsSettings | null = null,
+  onClose?: (reason: string) => void,
 ): Promise<unknown | SubscriptionHandle> {
   // Subscriptions are never pooled (contract §5): they are long-lived, stream
   // many responses to one request, and live on the `port + 1` subscription port.
@@ -862,6 +865,9 @@ async function sendData(
     const frames = new FrameAccumulator();
     const subscriptionMode = isSubscriptionMessage(message);
     let stopped = false;
+    // Why the subscription ended: the engine's own error frame if it sent one,
+    // otherwise the socket error.
+    let closeReason: string | null = null;
 
     const onData = (data: Buffer) => {
       for (const frame of frames.push(data)) {
@@ -870,6 +876,8 @@ async function sendData(
         try {
           const parsed = recursiveParseJSON(part);
           if (subscriptionMode) {
+            const { status, error } = (parsed ?? {}) as { status?: unknown; error?: unknown };
+            if (status === false && error) closeReason = String(error);
             if (!stopped && callback) callback(parsed);
           } else {
             client.destroy();
@@ -893,12 +901,13 @@ async function sendData(
     };
 
     const onError = (err: Error) => {
-      if (!subscriptionMode) resolve(`Connection error: ${err.message}`);
+      if (subscriptionMode) closeReason ??= `Connection error: ${err.message}`;
+      else resolve(`Connection error: ${err.message}`);
       client.destroy();
     };
 
     const onTimeout = () => {
-      if (!subscriptionMode) resolve("Operation timed out");
+      resolve("Operation timed out");
       client.destroy();
     };
 
@@ -908,8 +917,17 @@ async function sendData(
       client.on("data", onData);
       client.on("end", onEnd);
       client.on("error", onError);
-      client.on("timeout", onTimeout);
-      client.setTimeout(120000);
+      if (subscriptionMode) {
+        // A subscription is allowed to be quiet for any length of time, so no
+        // inactivity timeout. Keepalive still notices a peer that vanished.
+        client.setKeepAlive(true, 60000);
+        client.on("close", () => {
+          if (!stopped) onClose?.(closeReason ?? "Connection closed by the server");
+        });
+      } else {
+        client.on("timeout", onTimeout);
+        client.setTimeout(120000);
+      }
 
       client.write(message + "\n");
 
@@ -971,7 +989,14 @@ async function sendData(
       });
     } else {
       const tcpSocket = new net.Socket();
-      tcpSocket.connect(port, host, () => finalizeConnect(tcpSocket));
+      // Until `finalizeConnect` attaches its handlers, a refused connection
+      // would otherwise be an unhandled 'error' event, which ends the process.
+      const onConnectError = (err: Error) => resolve(`Connection error: ${err.message}`);
+      tcpSocket.once("error", onConnectError);
+      tcpSocket.connect(port, host, () => {
+        tcpSocket.removeListener("error", onConnectError);
+        finalizeConnect(tcpSocket);
+      });
     }
   });
 }

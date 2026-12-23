@@ -541,9 +541,13 @@ class GenericKV {
      * @param callback - A callback function to handle incoming data.
      * @param key - A specific key to subscribe to.
      * @param customKey - A custom key to subscribe to (will be hashed with XXH32).
-     * @returns A promise that resolves with a subscription handle ({ stop() }).
+     * @param onClose - Called once, with the reason, when the subscription ends for any reason
+     * other than `stop()`. There is no automatic reconnect: subscribe again, then re-read the
+     * data, because changes made in between are not replayed.
+     * @returns A promise that resolves with a subscription handle ({ stop() }), or with an error
+     * string if the connection could not be opened (`onClose` is not called then).
      */
-    static async subscribe({ callback, key, customKey }: { callback?: (data: any) => void; key?: string; customKey?: string }): Promise<any> {
+    static async subscribe({ callback, key, customKey, onClose }: { callback?: (data: any) => void; key?: string; customKey?: string; onClose?: (reason: string) => void }): Promise<any> {
         if (key && customKey) {
             throw new Error("Provide either 'key' or 'customKey', not both.");
         }
@@ -560,7 +564,7 @@ class GenericKV {
             key: effectiveKey,
         };
 
-        return await runQuery(this, JSON.stringify(queryObj), callback, true);
+        return await runQuery(this, JSON.stringify(queryObj), callback, true, onClose);
     }
 }
 

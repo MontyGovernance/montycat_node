@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.9 - 2026-12-22
+
+### Added
+
+- `subscribe({ onClose })`: called once, with the reason, when a subscription
+  ends for any reason other than its own `stop()`.
+
+### Fixed
+
+- A subscription that received nothing for 120 seconds was closed by the client
+  without any sign. Subscriptions no longer have an inactivity timeout; TCP
+  keepalive is enabled on them instead.
+- Without TLS, a refused or failed connection raised an unhandled `error` event,
+  which could end the process. The call now resolves with
+  `Connection error: ...`, as it already did with TLS or connection pooling.
+
 ## 1.3.8 - 2026-12-20
 
 ### Changed

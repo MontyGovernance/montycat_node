@@ -307,10 +307,10 @@ function processBulkValues(bulkValues: any[]) {
  * @param query - The query string to execute.
  * @returns A promise that resolves with the result of the query.
  */
-async function runQuery(cls: any, query: string, callback?: (data: any) => void, subscribe = false): Promise<unknown> {
+async function runQuery(cls: any, query: string, callback?: (data: any) => void, subscribe = false, onClose?: (reason: string) => void): Promise<unknown> {
     const port = subscribe ? cls.port + 1 : cls.port;
     // Subscriptions are never pooled; sendData routes on that internally.
-    return sendData(cls.host, port, query, callback, cls.useTls, cls.pool, cls.tls ?? null);
+    return sendData(cls.host, port, query, callback, cls.useTls, cls.pool, cls.tls ?? null, onClose);
 }
 
 /**

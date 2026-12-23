@@ -555,6 +555,7 @@ core behind live dashboards, analytics, and event-driven services.
 // Whole keyspace: omit both key and customKey.
 const handle = await Sales.subscribe({
   callback: (event) => console.log('changed:', event),
+  onClose: (reason) => console.log('subscription ended:', reason),
 });
 
 // Or watch a single key (customKey is hashed with XXH32 for you).
@@ -572,6 +573,10 @@ oneKey.stop();
 `subscribe` resolves to a handle exposing `stop()`. Subscriptions use the **subscription
 port**, `port + 1` — that is the second port (`21211`) published in the Docker command
 above.
+
+`onClose` is optional. It is called once when the connection ends for any reason other than
+`stop()`. The client does not reconnect by itself, and changes made while disconnected are not
+replayed: subscribe again first, then re-read the data you depend on.
 
 ## 🔐 TLS
 
