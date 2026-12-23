@@ -1,0 +1,38 @@
+# macOS runners are often short on GitHub, and a job is cancelled after waiting
+# 15 minutes. Kept apart from ci.yml so that it cannot hold up the main CI.
+name: macOS
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+# A newer push replaces a run that is still waiting for a machine.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (macOS, Node 24)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
